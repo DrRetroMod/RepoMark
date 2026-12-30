@@ -10,6 +10,9 @@ A Mac menu bar app that keeps your GitHub repos bookmarked in Safari, in the fol
 - Names each bookmark after the project and keeps the repos in the folder in A–Z order
 - Light and dark mode, and an option to open at login
 
+> **Alpha 0.0.1.** This is an early version. Adding to a real Safari library and opening at login haven't been
+> fully tested yet, so try it with one or two repos first.
+
 ## Requirements
 
 - macOS 14 or later
