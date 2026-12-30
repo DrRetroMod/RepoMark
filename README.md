@@ -19,22 +19,31 @@ A Mac menu bar app that keeps your GitHub repos bookmarked in Safari, in the fol
 - Names each bookmark after the project and keeps the repos in the folder in A–Z order
 - Light and dark mode, and an option to open at login
 
-## Requirements
+## Install
 
-- macOS 14 or later
-- Xcode or its command line tools, to build it
-- [GitHub CLI](https://cli.github.com) (`brew install gh`). You can sign in from RepoMark's setup guide.
+You need macOS 14 or later, on an Apple silicon or Intel Mac, and the [GitHub CLI](https://cli.github.com)
+(`brew install gh`). You can sign in to GitHub from RepoMark's setup guide.
+
+1. Download `RepoMark.zip` from [Releases](https://github.com/DrRetroMod/RepoMark/releases), unzip it and move
+   RepoMark to Applications.
+2. Open it. It isn't signed by a registered Apple developer, so macOS blocks it the first time. Go to
+   **System Settings > Privacy & Security**, scroll down and choose **Open Anyway**.
+3. Follow the setup guide.
+
+RepoMark doesn't update itself yet. After installing a newer version, you'll probably need to turn Full Disk
+Access off and on again for it.
 
 ## Build
+
+With Xcode or its command line tools:
 
 ```bash
 ./build.sh
 ```
 
-This makes `RepoMark.app` in this folder. Open it and follow the setup guide.
-
-If you have an Apple Development or Developer ID certificate, the script signs with it. Without one,
-macOS will ask for Full Disk Access again after each rebuild.
+This makes `RepoMark.app` in this folder. If you have an Apple Development or Developer ID certificate, the
+script signs with it, so macOS remembers Full Disk Access between builds. `./build.sh release` makes the zip to
+share, without your certificate.
 
 Run the tests with `./build.sh test`. They use made-up bookmarks, never your real ones.
 
