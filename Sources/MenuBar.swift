@@ -1,6 +1,5 @@
 import AppKit
 import Combine
-import os
 
 /// The top bar icon and its menu.
 @MainActor
@@ -13,16 +12,8 @@ final class MenuBar: NSObject, NSMenuDelegate {
     init(model: Model, openWindow: @escaping () -> Void) {
         self.model = model
         self.openWindow = openWindow
-        // Start at the right-hand end the first time. Menu bar managers such as Ice put their divider
-        // at position 1 and hide everything beyond it, so anything larger would start out hidden.
-        // After that macOS remembers wherever the user drags it.
-        let key = "NSStatusItem Preferred Position RepoMark"
-        if UserDefaults.standard.object(forKey: key) == nil { UserDefaults.standard.set(0.5, forKey: key) }
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         super.init()
-        item.autosaveName = "RepoMark"
-        item.isVisible = true
-
         let image = Bundle.main.url(forResource: "menubar", withExtension: "svg").flatMap(NSImage.init(contentsOf:))
             ?? NSImage(systemSymbolName: "bookmark", accessibilityDescription: nil)!
         image.size = NSSize(width: 18, height: 18)
@@ -40,13 +31,6 @@ final class MenuBar: NSObject, NSMenuDelegate {
         watcher = model.objectWillChange.receive(on: RunLoop.main).sink { [weak self] _ in
             guard let self else { return }
             self.item.button?.title = self.model.waitingForSafari ? "\(self.model.queued.count)" : ""
-        }
-        for delay in [2.0, 10.0] {   // helps explain a missing icon
-            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
-                guard let self, let window = self.item.button?.window else { return }
-                Logger(subsystem: "local.github-bookmarks", category: "menubar").notice(
-                    "icon frame \(NSStringFromRect(window.frame), privacy: .public) shown \(window.occlusionState.contains(.visible)) allowed \(self.item.isVisible)")
-            }
         }
     }
 
