@@ -5,12 +5,14 @@ import Combine
 @MainActor
 final class MenuBar: NSObject, NSMenuDelegate {
     private let model: Model
+    private let updater: Updater
     private let openWindow: () -> Void
     private let item: NSStatusItem
     private var watcher: AnyCancellable?
 
-    init(model: Model, openWindow: @escaping () -> Void) {
+    init(model: Model, updater: Updater, openWindow: @escaping () -> Void) {
         self.model = model
+        self.updater = updater
         self.openWindow = openWindow
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         super.init()
@@ -49,6 +51,8 @@ final class MenuBar: NSObject, NSMenuDelegate {
         add("Check Now", enabled: !model.busy, #selector(check))
         add("Open RepoMark", #selector(open))
         add("Setup Guide…", enabled: !model.busy, #selector(setup))
+        if !updater.status.isEmpty { add(updater.status) }
+        add("Check for Updates", enabled: !updater.checking, #selector(update))
         menu.addItem(.separator())
         add("Quit RepoMark", #selector(quit), key: "q")
     }
@@ -57,5 +61,6 @@ final class MenuBar: NSObject, NSMenuDelegate {
     @objc private func check() { Task { await model.reload() } }
     @objc private func open() { openWindow() }
     @objc private func setup() { openWindow(); model.openSetup() }
+    @objc private func update() { openWindow(); Task { await updater.check() } }
     @objc private func quit() { NSApp.terminate(nil) }
 }

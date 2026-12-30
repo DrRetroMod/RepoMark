@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 // Runs against a made-up bookmarks file in a temp folder, never the real one.
@@ -106,6 +107,28 @@ check(SafariGuard.isKeepingMacAwake(getpid()) == false, "an idle app isn't busy"
 try awake.run(); Thread.sleep(forTimeInterval: 0.7)
 check(SafariGuard.isKeepingMacAwake(awake.processIdentifier) == true, "an app keeping the Mac awake is busy")
 awake.terminate()
+
+// Updates.
+check(Update.isNewer("v0.0.10-alpha", than: "0.0.9") && !Update.isNewer("v0.0.2-alpha", than: "0.0.2") && !Update.isNewer("v0.0.1", than: "0.0.2"), "compares versions by number")
+func release(_ tag: String, _ files: [String], draft: Bool = false) -> String {
+    "{\"tag_name\":\"\(tag)\",\"draft\":\(draft),\"assets\":[" + files.map { "{\"name\":\"\($0)\",\"browser_download_url\":\"https://x/\($0)\"}" }.joined(separator: ",") + "]}"
+}
+let both = ["RepoMark.zip", "RepoMark.zip.sig"]
+let feed = try JSONDecoder().decode([Update.Release].self, from: Data(("[" + [release("v0.0.3", both), release("v0.0.12", both), release("v0.0.20", ["RepoMark.zip"]), release("v0.0.30", both, draft: true)].joined(separator: ",") + "]").utf8))
+check(Update.newest(feed, than: "0.0.2")?.tag_name == "v0.0.12", "picks the highest signed version, ignoring drafts and unsigned ones")
+check(Update.newest(feed, than: "0.0.12") == nil, "nothing to do when up to date")
+let zipped = Data("zip".utf8), signer = Curve25519.Signing.PrivateKey()
+let goodSignature = Data(try signer.signature(for: zipped).base64EncodedString().utf8)
+var trusting = Update(); trusting.publicKey = signer.publicKey.rawRepresentation.base64EncodedString()
+func refusal(_ update: Update, _ zip: Data, _ signature: Data) -> String {
+    let folder = dir.appendingPathComponent(UUID().uuidString)
+    do { _ = try update.unpack(zip, signature: signature, newerThan: "0", into: folder); return "accepted" }
+    catch { return (error.localizedDescription) + (FileManager.default.fileExists(atPath: folder.path) ? " [opened]" : "") }
+}
+check(refusal(trusting, Data("zap".utf8), goodSignature).contains("didn't match") && refusal(Update(), zipped, goodSignature).contains("didn't match") && refusal(trusting, zipped, Data()).contains("didn't match"), "refuses a changed download, another key, or no signature")
+check(!refusal(trusting, Data("zap".utf8), goodSignature).contains("[opened]"), "never opens a download it refused")
+check(refusal(trusting, zipped, goodSignature).contains("unzipped"), "a genuine signature gets as far as unzipping")
+check(!Update().isGenuine(URL(fileURLWithPath: "/System/Applications/Calculator.app")), "another app doesn't count as RepoMark")
 
 // A helper must be responsible for itself, or it would inherit the app's Full Disk Access.
 typealias Responsible = @convention(c) (pid_t) -> pid_t

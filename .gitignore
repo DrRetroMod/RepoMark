@@ -1,6 +1,7 @@
 # Built by build.sh
 RepoMark.app/
 RepoMark.zip
+RepoMark.zip.sig
 
 .DS_Store
 

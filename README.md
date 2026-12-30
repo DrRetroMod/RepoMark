@@ -8,7 +8,7 @@
 A Mac menu bar app that keeps your GitHub repos bookmarked in Safari, in the folder you choose.
 
 > [!WARNING]
-> **This is an early alpha (0.0.1).** Adding to a real Safari library and opening at login haven't been fully
+> **This is an early alpha (0.0.2).** Adding to a real Safari library and opening at login haven't been fully
 > tested yet, so try it with one or two repos first.
 
 ## Features
@@ -30,8 +30,14 @@ You need macOS 14 or later, on an Apple silicon or Intel Mac, and the [GitHub CL
    **System Settings > Privacy & Security**, scroll down and choose **Open Anyway**.
 3. Follow the setup guide.
 
-RepoMark doesn't update itself yet. After installing a newer version, you'll probably need to turn Full Disk
-Access off and on again for it.
+## Updates
+
+RepoMark checks its releases every hour, installs a newer version and restarts by itself. Turn off **Update
+RepoMark automatically** to stop that, or choose **Check for Updates** in the menu. It must be in a folder you can
+write to, such as Applications. A download is only opened if it's signed with the project's key, and only installed
+if the app inside is signed with RepoMark's own certificate. That should also let macOS keep Full Disk Access.
+
+Version 0.0.1 can't update itself. Install 0.0.2 by hand, then turn Full Disk Access off and on again once.
 
 ## Build
 
@@ -41,9 +47,12 @@ With Xcode or its command line tools:
 ./build.sh
 ```
 
-This makes `RepoMark.app` in this folder. If you have an Apple Development or Developer ID certificate, the
-script signs with it, so macOS remembers Full Disk Access between builds. `./build.sh release` makes the zip to
-share, without your certificate.
+This makes `RepoMark.app` in this folder, signed with your own Apple certificate if you have one, so macOS
+remembers Full Disk Access between builds.
+
+`./build.sh release` makes the zip to share and its signature. It needs RepoMark's certificate and update key, which
+aren't in this repo. For a fork, make your own with `Tools/make-signing.sh` and `swift Tools/sign-update.swift
+--public`, then change the key and certificate in `Sources/Update.swift`.
 
 Run the tests with `./build.sh test`. They use made-up bookmarks, never your real ones.
 

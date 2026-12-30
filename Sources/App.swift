@@ -14,15 +14,21 @@ struct RepoMarkApp: App {
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let model = Model()
+    private(set) lazy var updater = Updater(isBusy: { [model] in
+        model.busy || model.showSetup || model.signIn.running || NSApp.modalWindow != nil
+    })
     private var window: NSWindow?
     private var menuBar: MenuBar?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        menuBar = MenuBar(model: model, openWindow: { [weak self] in self?.showWindow() })
+        menuBar = MenuBar(model: model, updater: updater, openWindow: { [weak self] in self?.showWindow() })
         model.start()
+        updater.start()
         let atLogin = NSAppleEventManager.shared().currentAppleEvent?
             .paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
-        if !atLogin || model.showSetup { showWindow() }
+        // Stay out of the way after an update or at login.
+        let quiet = atLogin || CommandLine.arguments.contains(Updater.afterUpdate)
+        if !quiet || model.showSetup { showWindow() }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
@@ -39,7 +45,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             let made = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 580, height: 720),
                                 styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
             made.title = "RepoMark"
-            made.contentViewController = NSHostingController(rootView: ContentView(model: model))
+            made.contentViewController = NSHostingController(rootView: ContentView(model: model, updater: updater))
             made.setContentSize(NSSize(width: 580, height: 720))
             made.isReleasedWhenClosed = false
             made.delegate = self
@@ -55,6 +61,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
 struct ContentView: View {
     @ObservedObject var model: Model
+    @ObservedObject var updater: Updater
     @State private var search = ""
 
     private var shown: [Repo] {
@@ -69,6 +76,8 @@ struct ContentView: View {
                 Toggle("Add new repos without asking (checks every hour)", isOn: $model.auto)
                 IncludeOptions(model: model)
                 Toggle("Open at login", isOn: Binding(get: { model.openAtLogin }, set: { model.setOpenAtLogin($0) }))
+                Toggle("Update RepoMark automatically (this is \(updater.current))", isOn: $updater.automatic)
+                if !updater.status.isEmpty { Text(updater.status).font(.caption).foregroundStyle(.secondary) }
                 Picker("Appearance", selection: $model.appearance) {
                     ForEach(Appearance.allCases) { Text($0.rawValue).tag($0) }
                 }
