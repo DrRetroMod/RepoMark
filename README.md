@@ -1,17 +1,23 @@
-<img src="Art/logo.png" width="128" alt="RepoMark logo: an orange bookmark with a branch symbol">
-
-# RepoMark
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="Art/logo-dark.svg">
+    <img src="Art/logo.svg" alt="RepoMark" height="110">
+  </picture>
+</p>
 
 A Mac menu bar app that keeps your GitHub repos bookmarked in Safari, in the folder you choose.
+
+> [!WARNING]
+> **This is an early alpha (0.0.1).** Adding to a real Safari library and opening at login haven't been fully
+> tested yet, so try it with one or two repos first.
+
+## Features
 
 - Checks GitHub every hour and asks whether to bookmark new repos, or adds them without asking
 - Skips repos already bookmarked anywhere in Safari
 - Leaves out archived repos and forks without your own code, unless you tick them
 - Names each bookmark after the project and keeps the repos in the folder in A–Z order
 - Light and dark mode, and an option to open at login
-
-> **Alpha 0.0.1.** This is an early version. Adding to a real Safari library and opening at login haven't been
-> fully tested yet, so try it with one or two repos first.
 
 ## Requirements
 

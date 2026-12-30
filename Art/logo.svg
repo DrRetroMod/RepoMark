@@ -1,4 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="4 8 385 100" width="1155" height="300" role="img" aria-label="RepoMark">
+<svg x="6" y="10" width="96" height="96" viewBox="100 100 824 824">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#17616B"/><stop offset="1" stop-color="#08282F"/></linearGradient>
     <linearGradient id="ribbon" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFA24A"/><stop offset="1" stop-color="#EE5A2C"/></linearGradient>
@@ -10,4 +11,6 @@
     <path d="M588 400 V418 Q588 478 528 478 H496 Q436 478 436 538"/>
   </g>
   <g fill="#FFF6E8"><circle cx="436" cy="336" r="46"/><circle cx="436" cy="594" r="46"/><circle cx="588" cy="372" r="46"/></g>
+</svg>
+  <text x="120" y="78" fill="#20231C" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="58" font-weight="700" letter-spacing="-1.16" textLength="263" lengthAdjust="spacingAndGlyphs">RepoMark</text>
 </svg>
