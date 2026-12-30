@@ -5,8 +5,11 @@ struct RepoMarkApp: App {
     @NSApplicationDelegateAdaptor private var delegate: AppDelegate
 
     var body: some Scene {
-        Settings { EmptyView() }   // windows and the menu bar icon are managed by AppDelegate
-            .commands { CommandGroup(replacing: .appSettings) {} }
+        MenuBarExtra {
+            MenuContent(model: delegate.model, updater: delegate.updater, showWindow: delegate.showWindow)
+        } label: {
+            Image(nsImage: MenuIcon.image).accessibilityLabel("RepoMark")
+        }
     }
 }
 
@@ -18,10 +21,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         model.busy || model.showSetup || model.signIn.running || NSApp.modalWindow != nil
     })
     private var window: NSWindow?
-    private var menuBar: MenuBar?
+
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        // One RepoMark is enough: if another copy is running, show that one instead.
+        if let other = NSRunningApplication.runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "")
+            .first(where: { $0 != .current && !$0.isTerminated }) {
+            other.activate()
+            exit(0)
+        }
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        menuBar = MenuBar(model: model, updater: updater, openWindow: { [weak self] in self?.showWindow() })
         model.start()
         updater.start()
         let atLogin = NSAppleEventManager.shared().currentAppleEvent?
@@ -76,7 +86,11 @@ struct ContentView: View {
                 Toggle("Add new repos without asking (checks every hour)", isOn: $model.auto)
                 IncludeOptions(model: model)
                 Toggle("Open at login", isOn: Binding(get: { model.openAtLogin }, set: { model.setOpenAtLogin($0) }))
-                Toggle("Update RepoMark automatically (this is \(updater.current))", isOn: $updater.automatic)
+                HStack {
+                    Toggle("Update RepoMark automatically (this is \(updater.current))", isOn: $updater.automatic)
+                    Button("Check Now") { Task { await updater.check() } }
+                        .controlSize(.small).disabled(updater.checking).help("Check for a new version of RepoMark")
+                }
                 if !updater.status.isEmpty { Text(updater.status).font(.caption).foregroundStyle(.secondary) }
                 Picker("Appearance", selection: $model.appearance) {
                     ForEach(Appearance.allCases) { Text($0.rawValue).tag($0) }
@@ -97,16 +111,17 @@ struct ContentView: View {
                 .overlay { if model.busy && model.repos.isEmpty { ProgressView() } }
             Divider()
             VStack(alignment: .leading, spacing: 8) {
-                Text(model.waitingForSafari ? "\(model.queued.count) will be added when you quit Safari" : model.status)
+                Text(model.statusLine)
                     .foregroundStyle(.secondary)
                 HStack {
-                    Button("Select All") { model.tick(shown, true) }
-                    Button("Select None") { model.tick(shown, false) }
+                    Button("Select All") { model.setTicked(shown, true) }
+                    Button("Select None") { model.setTicked(shown.filter { model.savedFolder($0) == nil }, false) }
+                        .help("Unticks everything that isn't bookmarked yet")
                     Button("Setup Guide…") { model.openSetup() }.disabled(model.busy)
                     Spacer()
-                    Button("Add \(model.toAdd.count) to Safari") { model.add() }
+                    Button(model.changesLabel) { model.apply() }
                         .keyboardShortcut(.defaultAction)
-                        .disabled(!model.canAdd)
+                        .disabled(!model.canApply)
                 }
             }
             .padding()
@@ -134,10 +149,9 @@ struct ContentView: View {
 
     private func row(_ repo: Repo) -> some View {
         let folder = model.savedFolder(repo)
-        let saved = folder != nil
         return Toggle(isOn: Binding(
-            get: { saved || model.isTicked(repo) },
-            set: { model.tick([repo], $0) })) {
+            get: { model.isTicked(repo) },
+            set: { model.setTicked([repo], $0) })) {
             HStack {
                 VStack(alignment: .leading) {
                     Text(repo.name).help(repo.full_name)
@@ -150,11 +164,12 @@ struct ContentView: View {
                 if repo.fork { Text(model.hasOwnCode(repo) ? "Fork with your code" : "Fork").font(.caption).foregroundStyle(.secondary) }
                 if repo.private { Image(systemName: "lock").foregroundStyle(.secondary).help("Private") }
                 if let folder {
-                    Text("In \(folder)").font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                        .help("Already bookmarked in \(folder)")
+                    Text(model.isTicked(repo) ? "In \(folder)" : "Will be removed").font(.caption)
+                        .foregroundStyle(model.isTicked(repo) ? Color.secondary : .red).lineLimit(1)
+                        .help("Bookmarked in \(folder). Untick to remove it.")
                 }
             }
         }
-        .disabled(saved || model.busy)
+        .disabled(model.busy)
     }
 }

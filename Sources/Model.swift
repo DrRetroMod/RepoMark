@@ -38,7 +38,7 @@ final class Model: ObservableObject {
     @Published var leaveOutForks: Bool { didSet { defaults.set(leaveOutForks, forKey: "leaveOutForks"); rulesChanged() } }
     @Published var setupStep: Int { didSet { defaults.set(setupStep, forKey: "setupStep") } }
     @Published var showSetup: Bool
-    @Published var auto: Bool { didSet { defaults.set(auto, forKey: "auto"); autoAdd() } }
+    @Published var auto: Bool { didSet { defaults.set(auto, forKey: "auto"); autoApply() } }
     /// Ticks the user has set. Anything not in here follows the defaults, which can change over time.
     @Published private var choices: [Int: Bool] { didSet { save(choices, "choices") } }
     /// Forks, and whether they contain the user's own code.
@@ -47,6 +47,10 @@ final class Model: ObservableObject {
         didSet { defaults.set(appearance.rawValue, forKey: "appearance"); NSApp.appearance = appearance.nsAppearance }
     }
     @Published var openAtLogin = SMAppService.mainApp.status == .enabled
+
+    /// Bookmarked repos the user has unticked, to be removed from Safari.
+    @Published private var removing: Set<Int> { didSet { defaults.set(Array(removing), forKey: "removing") } }
+    private var approvedRemovals: Set<Int> = [] { didSet { defaults.set(Array(approvedRemovals), forKey: "approvedRemovals") } }
 
     private let defaults = UserDefaults.standard
     private let store: BookmarkStore
@@ -73,9 +77,11 @@ final class Model: ObservableObject {
             .subtracting(defaults.array(forKey: "seenArchived") as? [Int] ?? [])
         choices = load("choices") ?? Dictionary(uniqueKeysWithValues: old.map { ($0, false) })
         forkCode = load("forkCode") ?? [:]
+        removing = Set(defaults.array(forKey: "removing") as? [Int] ?? [])
         appearance = Appearance(rawValue: defaults.string(forKey: "appearance") ?? "") ?? .auto
 
         approved = Set(defaults.array(forKey: "approved") as? [Int] ?? [])
+        approvedRemovals = Set(defaults.array(forKey: "approvedRemovals") as? [Int] ?? [])
 
         // The file is fixed on purpose: with Full Disk Access, letting another program
         // choose it would let that program use this app to copy protected files.
@@ -108,7 +114,7 @@ final class Model: ObservableObject {
             guard app?.bundleIdentifier == "com.apple.Safari" else { return }
             Task { @MainActor in
                 try? await Task.sleep(for: .seconds(2))   // let Safari finish saving
-                self?.autoAdd()
+                self?.autoApply()
             }
         }
         Task { await reload() }
@@ -127,15 +133,36 @@ final class Model: ObservableObject {
         Selection.wantedByDefault(archived: repo.archived, fork: repo.fork, ownCode: hasOwnCode(repo),
                                   leaveOutArchived: leaveOutArchived, leaveOutForks: leaveOutForks)
     }
-    func isTicked(_ repo: Repo) -> Bool { choices[repo.id] ?? wantedByDefault(repo) }
-    func tick(_ repos: [Repo], _ on: Bool) {
+    func isTicked(_ repo: Repo) -> Bool {
+        savedFolder(repo) != nil ? !removing.contains(repo.id) : choices[repo.id] ?? wantedByDefault(repo)
+    }
+    /// Unticking a bookmarked repo marks it for removal; nothing changes in Safari until the user confirms.
+    func setTicked(_ repos: [Repo], _ on: Bool) {
+        let saved = Set(repos.filter { savedFolder($0) != nil }.map(\.id))
+        if on { removing.subtract(saved); approvedRemovals.subtract(saved) } else { removing.formUnion(saved) }
+        tick(repos.filter { !saved.contains($0.id) }, on)
+    }
+    private func tick(_ repos: [Repo], _ on: Bool) {
         choices.merge(repos.map { ($0.id, on) }) { _, new in new }
     }
     var toAdd: [Repo] { repos.filter { isTicked($0) && savedFolder($0) == nil } }
     /// Added without a further question: everything ticked in automatic mode, otherwise what the user said yes to.
     var queued: [Repo] { auto ? toAdd : toAdd.filter { approved.contains($0.id) } }
-    var canAdd: Bool {
-        !busy && !needsAccess && !toAdd.isEmpty && hasDestination
+    var toRemove: [Repo] { repos.filter { removing.contains($0.id) && savedFolder($0) != nil } }
+    /// Removals the user has already confirmed, waiting for Safari to quit.
+    private var queuedRemovals: [Repo] { toRemove.filter { approvedRemovals.contains($0.id) } }
+    var canApply: Bool {
+        !busy && !needsAccess && (!toAdd.isEmpty && hasDestination || !toRemove.isEmpty)
+    }
+    var changesLabel: String { Self.describe(add: toAdd.count, remove: toRemove.count) }
+    static func describe(add: Int, remove: Int) -> String {
+        remove == 0 ? "Add \(add) to Safari" : add == 0 ? "Remove \(remove) from Safari" : "Add \(add), Remove \(remove)"
+    }
+    var statusLine: String {
+        if needsAccess { return "Needs access to Safari's bookmarks" }
+        guard waitingForSafari else { return status }
+        let count = queued.count + queuedRemovals.count
+        return "\(count) change\(count == 1 ? "" : "s") will be made when you quit Safari"
     }
     var hasDestination: Bool { folderID != Self.newFolder || !trimmedName.isEmpty }
 
@@ -155,17 +182,13 @@ final class Model: ObservableObject {
     func showInFinder() { NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL]) }
 
     func relaunch() {
-        let options = NSWorkspace.OpenConfiguration()
-        options.createsNewApplicationInstance = true
-        NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: options) { _, error in
-            if error == nil { DispatchQueue.main.async { NSApp.terminate(nil) } }
-        }
+        if (try? Helper.reopenAfterQuit(Bundle.main.bundleURL)) != nil { NSApp.terminate(nil) }
     }
 
     /// Repos that become ticked because the user changed a rule aren't new, so don't ask about them.
     private func rulesChanged() {
         if !repos.isEmpty && !needsAccess { handleNew(ask: false) }
-        autoAdd()
+        autoApply()
     }
 
     // MARK: - Checking
@@ -201,7 +224,7 @@ final class Model: ObservableObject {
         loadFolders(quietly: quietly)
         busy = false
         if fetched && !needsAccess && !showSetup { handleNew(ask: askAboutNew) }
-        autoAdd()
+        autoApply()
     }
 
     /// Asks about repos that have appeared since the last check.
@@ -219,32 +242,39 @@ final class Model: ObservableObject {
 
     private func askAbout(_ new: [Repo]) {
         ask(new.count == 1 ? "Bookmark your new repo “\(new[0].name)”?" : "Bookmark your \(new.count) new repos?",
-            repos: new, no: "Don't Add") { self.tick(new, false) }
+            add: new, no: "Don't Add") { self.tick(new, false) }
     }
 
-    /// Offers to add now, or when Safari is next quit. Only offers to close Safari when that is safe.
-    private func ask(_ question: String, repos: [Repo], no: String, onNo: @escaping () -> Void) {
-        let one = repos.count == 1
-        let place = folders.first { $0.id == folderID }?.path ?? trimmedName
-        var text: [String] = []
-        if !one {
-            text.append(repos.prefix(8).map(\.name).joined(separator: ", ")
-                + (repos.count > 8 ? " and \(repos.count - 8) more" : ""))
+    /// Offers to make the changes now, or when Safari is next quit. Only offers to close Safari when that is safe.
+    private func ask(_ question: String, add: [Repo], remove: [Repo] = [], no: String, onNo: @escaping () -> Void) {
+        func names(_ repos: [Repo]) -> String {
+            repos.prefix(8).map(\.name).joined(separator: ", ") + (repos.count > 8 ? " and \(repos.count - 8) more" : "")
         }
-        text.append("\(one ? "It" : "They") will go in \(place).")
+        var text: [String] = []
+        if !add.isEmpty {
+            text.append("Add to \(folders.first { $0.id == folderID }?.path ?? trimmedName): \(names(add))")
+        }
+        if !remove.isEmpty {
+            text.append("Remove from Safari, in every folder they're in: \(names(remove)). The repos themselves stay on GitHub.")
+        }
+        let verb = remove.isEmpty ? "Add" : add.isEmpty ? "Remove" : "Update"
 
         var choices: [(title: String, action: () -> Void)] = []
-        let addNow = { _ = Task { await self.write(repos, mayCloseSafari: true) } }
+        let now = { _ = Task { await self.write(add: add, remove: remove, mayCloseSafari: true) } }
         if let safari {
             if let reason = SafariGuard.reasonNotToClose(safariPID: safari.processIdentifier) {
-                text.append("Safari has to be closed to add \(one ? "it" : "them"), and now isn't a good time. \(reason)")
+                text.append("Safari has to be closed for this, and now isn't a good time. \(reason)")
             } else {
-                text.append("Safari has to be closed to add \(one ? "it" : "them"). Adding now closes Safari and reopens it with the same pages. Private windows and anything half-typed on a page may be lost.")
-                choices.append(("Close Safari and Add Now", addNow))
+                text.append("Safari has to be closed for this. Doing it now closes Safari and reopens it with the same pages. Private windows and anything half-typed on a page may be lost.")
+                choices.append(("Close Safari and \(verb) Now", now))
             }
-            choices.append(("Add When I Quit Safari", { self.approved.formUnion(repos.map(\.id)); self.autoAdd() }))
+            choices.append(("\(verb) When I Quit Safari", {
+                self.approved.formUnion(add.map(\.id))
+                self.approvedRemovals.formUnion(remove.map(\.id))
+                self.autoApply()
+            }))
         } else {
-            choices.append(("Add", addNow))
+            choices.append((verb, now))
         }
         choices.append((no, onNo))
 
@@ -302,33 +332,32 @@ final class Model: ObservableObject {
         NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.Safari").first
     }
 
-    /// Adds without asking, but never closes Safari: if it is open, waits until the user quits it.
-    private func autoAdd() {
-        guard !showSetup, !queued.isEmpty, canAdd else { waitingForSafari = false; return }
+    /// Makes changes already agreed to, but never closes Safari: if it is open, waits until the user quits it.
+    private func autoApply() {
+        let add = hasDestination ? queued : [], remove = queuedRemovals
+        guard !showSetup, !busy, !needsAccess, !(add.isEmpty && remove.isEmpty) else { waitingForSafari = false; return }
         waitingForSafari = safari != nil
-        if !waitingForSafari { let repos = queued; Task { await write(repos, mayCloseSafari: false) } }
+        if !waitingForSafari { Task { await write(add: add, remove: remove, mayCloseSafari: false) } }
     }
 
-    /// The Add button.
-    func add() {
-        let repos = toAdd
-        if repos.isEmpty { return }
-        if safari == nil { Task { await write(repos, mayCloseSafari: false) } } else {
-            ask(repos.count == 1 ? "Add “\(repos[0].name)” to Safari?" : "Add \(repos.count) repos to Safari?",
-                repos: repos, no: "Cancel") {}
-        }
+    /// The main button.
+    func apply() {
+        let add = hasDestination ? toAdd : [], remove = toRemove
+        if add.isEmpty && remove.isEmpty { return }
+        if safari == nil && remove.isEmpty { Task { await write(add: add, remove: [], mayCloseSafari: false) }; return }
+        ask(Self.describe(add: add.count, remove: remove.count) + "?", add: add, remove: remove, no: "Cancel") {}
     }
 
-    func write(_ chosen: [Repo], mayCloseSafari: Bool) async {
+    private func write(add: [Repo], remove: [Repo], mayCloseSafari: Bool) async {
         guard !busy else { return }
         busy = true
         defer { busy = false }
         var reopen = false
         if let app = safari {
-            guard mayCloseSafari else { waitingForSafari = !queued.isEmpty; return }
+            guard mayCloseSafari else { waitingForSafari = true; return }
             // Look again: something may have started since the question was asked.
             if let reason = SafariGuard.reasonNotToClose(safariPID: app.processIdentifier) {
-                error = "Safari was left open and nothing was added. " + reason
+                error = "Safari was left open and nothing was changed. " + reason
                 return
             }
             status = "Closing Safari…"
@@ -336,18 +365,23 @@ final class Model: ObservableObject {
             for _ in 0..<50 where !app.isTerminated { try? await Task.sleep(for: .milliseconds(200)) }
             guard app.isTerminated else {
                 status = ""
-                error = "Safari didn't want to close, so nothing was added. It may be asking you about something."
+                error = "Safari didn't want to close, so nothing was changed. It may be asking you about something."
                 return
             }
             reopen = true
         }
         do {
-            let count = try store.add(chosen.map(\.link), to: destination)
-            status = "Added \(count) bookmark\(count == 1 ? "" : "s")"
+            let done = try store.change(add: add.map(\.link), remove: remove.map(\.link), in: destination)
+            status = [done.added > 0 || done.removed == 0 ? "Added \(done.added)" : nil,
+                      done.removed > 0 ? "Removed \(done.removed)" : nil].compactMap { $0 }.joined(separator: ", ")
             waitingForSafari = false
-            approved.subtract(chosen.map(\.id))
+            approved.subtract(add.map(\.id))
+            let gone = remove.map(\.id)
+            removing.subtract(gone)
+            approvedRemovals.subtract(gone)
+            tick(remove, false)   // so they aren't added straight back
         } catch {
-            status = "Nothing was added"
+            status = "Nothing was changed"
             if mayCloseSafari || !auto { self.error = error.localizedDescription }
         }
         loadFolders(quietly: true)

@@ -84,10 +84,7 @@ final class Updater: ObservableObject {
         do {
             _ = try FileManager.default.replaceItemAt(here, withItemAt: new, options: .usingNewMetadataOnly)
             try? FileManager.default.removeItem(at: new.deletingLastPathComponent())
-            // Opens the new copy once this one has quit.
-            _ = try Helper.start("/bin/sh", ["-c",
-                "while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; exec /usr/bin/open -n -g \"$2\" --args \"$3\"",
-                "repomark-restart", String(getpid()), here.path, Self.afterUpdate])
+            try Helper.reopenAfterQuit(here, argument: Self.afterUpdate)
             NSApp.terminate(nil)
         } catch { status = "Couldn't install the update: \(error.localizedDescription)" }
     }

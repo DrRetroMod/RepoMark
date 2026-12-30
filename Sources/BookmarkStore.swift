@@ -28,7 +28,7 @@ enum BookmarkError: LocalizedError {
     }
 }
 
-/// Reads and edits Safari's Bookmarks.plist. Only ever adds items.
+/// Reads and edits Safari's Bookmarks.plist.
 struct BookmarkStore {
     let file: URL
     let backupDir: URL
@@ -55,12 +55,27 @@ struct BookmarkStore {
     /// Adds links not already bookmarked anywhere in Safari, and returns how many were added.
     @discardableResult
     func add(_ links: [Link], to destination: Destination) throws -> Int {
+        try change(add: links, remove: [], in: destination).added
+    }
+
+    /// Adds links to the folder and removes others from wherever they are in Safari, in one save.
+    func change(add links: [Link], remove: [Link], in destination: Destination) throws -> (added: Int, removed: Int) {
         let (root, original) = try load()
+        let removed = removeAll(Set(remove.map { Self.normalise($0.url) }), from: root)
         var folder = find(destination, in: root)
         var seen = Set(saved(in: root).keys)
         let fresh = links.filter { seen.insert(Self.normalise($0.url)).inserted }
-        if fresh.isEmpty { return 0 }
+        if fresh.isEmpty && removed == 0 { return (0, 0) }
+        if !fresh.isEmpty { try insert(fresh, into: &folder, destination, root) }
 
+        let output = try PropertyListSerialization.data(fromPropertyList: root, format: .binary, options: 0)
+        try backUp(original)
+        guard try Data(contentsOf: file) == original else { throw BookmarkError.changedOnDisk }
+        try output.write(to: file, options: .atomic)
+        return (fresh.count, removed)
+    }
+
+    private func insert(_ fresh: [Link], into folder: inout Node?, _ destination: Destination, _ root: Node) throws {
         if folder == nil {
             guard case .newFolder(let name) = destination else { throw BookmarkError.folderMissing }
             let made: Node = [
@@ -82,12 +97,18 @@ struct BookmarkStore {
             ] as NSMutableDictionary)
         }
         sortRepos(in: target)
+    }
 
-        let output = try PropertyListSerialization.data(fromPropertyList: root, format: .binary, options: 0)
-        try backUp(original)
-        guard try Data(contentsOf: file) == original else { throw BookmarkError.changedOnDisk }
-        try output.write(to: file, options: .atomic)
-        return fresh.count
+    /// Removes only bookmarks with exactly these addresses. Folders and the Reading List are left alone.
+    private func removeAll(_ urls: Set<String>, from node: Node) -> Int {
+        guard !urls.isEmpty, let items = node["Children"] as? NSMutableArray else { return 0 }
+        let doomed = IndexSet((0..<items.count).filter { index in
+            guard let item = items[index] as? NSDictionary, item["WebBookmarkType"] as? String == "WebBookmarkTypeLeaf",
+                  let url = item["URLString"] as? String else { return false }
+            return urls.contains(Self.normalise(url))
+        })
+        items.removeObjects(at: doomed)
+        return lists(in: node).reduce(doomed.count) { $0 + removeAll(urls, from: $1) }
     }
 
     /// Treats variations of the same page as equal: http/https, www, capitals, a trailing

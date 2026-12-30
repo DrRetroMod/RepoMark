@@ -89,6 +89,23 @@ let mixedAfter = try PropertyListSerialization.propertyList(from: Data(contentsO
 let order = (((mixedAfter["Children"] as! [NSDictionary])[0])["Children"] as! [NSDictionary]).map { ($0["Title"] ?? ($0["URIDictionary"] as! NSDictionary)["title"]) as! String }
 check(order == ["alpha", "Sub", "Other site", "app9", "app10", "Beta", "zeta"], "repos A–Z, everything else stays put: \(order)")
 
+// Removing.
+let twice = list("", "Root", [
+    list("BookmarksBar", "BAR", [item("alpha", "https://github.com/me/alpha"), list("Sub", "SUB", [item("Alpha again", "http://www.github.com/me/Alpha/"), item("alpha2", "https://github.com/me/alpha2")])]),
+    item("alpha issues", "https://github.com/me/alpha/issues"),
+    list("com.apple.ReadingList", "RL", [item("alpha", "https://github.com/me/alpha")]),
+])
+try PropertyListSerialization.data(fromPropertyList: twice, format: .binary, options: 0).write(to: file)
+let alpha = Link(title: "alpha", url: "https://github.com/me/alpha")
+let changed = try store.change(add: [Link(title: "new", url: "https://github.com/me/new")], remove: [alpha], in: .existing(id: "SUB"))
+check(changed.added == 1 && changed.removed == 2, "removes every copy of a repo and adds another in one go")
+let left = try store.saved()
+check(left["github.com/me/alpha"] == nil && left["github.com/me/alpha2"] != nil && left["github.com/me/alpha/issues"] != nil && left["github.com/me/new"] != nil, "keeps similar names and other pages of the repo")
+let afterRemoval = try PropertyListSerialization.propertyList(from: Data(contentsOf: file), format: nil) as! NSDictionary
+check((afterRemoval["Children"] as! [NSDictionary])[2] == (twice["Children"] as! NSArray)[2] as! NSDictionary, "leaves the Reading List alone")
+check(try store.change(add: [], remove: [alpha], in: .existing(id: "GONE")) == (0, 0), "removing something that isn't there changes nothing")
+check(try store.change(add: [], remove: [Link(title: "", url: "https://github.com/me/new")], in: .existing(id: "GONE")) == (0, 1), "can remove even if the chosen folder is gone")
+
 // When Safari may be closed.
 check(SafariGuard.reopenProblem(["AlwaysRestoreSessionAtLaunch": true]) == nil, "fine when Safari reopens its windows")
 check(SafariGuard.reopenProblem(["AlwaysRestoreSessionAtLaunch": false]) != nil && SafariGuard.reopenProblem([:]) != nil && SafariGuard.reopenProblem(nil) != nil, "refuses when pages wouldn't come back, or it can't tell")

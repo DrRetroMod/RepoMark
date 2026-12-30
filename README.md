@@ -8,7 +8,7 @@
 A Mac menu bar app that keeps your GitHub repos bookmarked in Safari, in the folder you choose.
 
 > [!WARNING]
-> **This is an early alpha (0.0.2).** Adding to a real Safari library and opening at login haven't been fully
+> **This is an early alpha (0.0.3).** Changing a real Safari library and opening at login haven't been fully
 > tested yet, so try it with one or two repos first.
 
 ## Features
@@ -64,13 +64,9 @@ bookmarks and its reopen setting, and to see whether a download is running.
 - Safari must be closed while bookmarks are added, or it could overwrite them. RepoMark either waits until
   you quit Safari, or offers to close and reopen it. It doesn't offer that if Safari is busy or isn't set to
   reopen your pages.
-- It only adds bookmarks and sorts the repos in the folder it adds to. It never deletes any.
+- Unticking a bookmarked repo removes its bookmark, after asking you. It never removes anything else.
+- It sorts the repos in the folder it adds to.
 - Before each change it saves a backup in `~/Library/Safari/RepoMark Backups`, keeping the last 10.
 - The GitHub CLI runs without RepoMark's Full Disk Access, and RepoMark never sees your GitHub password.
 
 Bookmark syncing through iCloud hasn't been tested.
-
-## Icon hidden?
-
-Menu bar managers such as Ice can hide new icons. Show the hidden icons, then hold ⌘ and drag RepoMark to
-the visible side. Opening RepoMark again also brings up its window.

@@ -19,6 +19,13 @@ enum Helper {
         func stop() { kill(pid, SIGTERM) }
     }
 
+    /// Opens an app once this one has quit. With an argument, it opens in the background.
+    static func reopenAfterQuit(_ app: URL, argument: String = "") throws {
+        _ = try start("/bin/sh", ["-c",
+            "while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; exec /usr/bin/open -n ${3:+-g} \"$2\" --args $3",
+            "repomark-restart", String(getpid()), app.path, argument])
+    }
+
     static func run(_ path: String, _ arguments: [String]) throws -> (status: Int32, out: Data, err: Data) {
         let child = try start(path, arguments)
         let output = child.out.readDataToEndOfFile()

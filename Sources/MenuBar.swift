@@ -1,66 +1,29 @@
-import AppKit
-import Combine
+import SwiftUI
 
-/// The top bar icon and its menu.
-@MainActor
-final class MenuBar: NSObject, NSMenuDelegate {
-    private let model: Model
-    private let updater: Updater
-    private let openWindow: () -> Void
-    private let item: NSStatusItem
-    private var watcher: AnyCancellable?
+/// The drop-down menu of the top bar icon.
+struct MenuContent: View {
+    @ObservedObject var model: Model
+    @ObservedObject var updater: Updater
+    let showWindow: () -> Void
 
-    init(model: Model, updater: Updater, openWindow: @escaping () -> Void) {
-        self.model = model
-        self.updater = updater
-        self.openWindow = openWindow
-        item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        super.init()
-        let image = Bundle.main.url(forResource: "menubar", withExtension: "svg").flatMap(NSImage.init(contentsOf:))
-            ?? NSImage(systemSymbolName: "bookmark", accessibilityDescription: nil)!
-        image.size = NSSize(width: 18, height: 18)
+    var body: some View {
+        Text(model.statusLine)
+        Divider()
+        Button("Open RepoMark") { showWindow() }
+        Button("\(model.changesLabel)…") { showWindow(); model.apply() }.disabled(!model.canApply)
+        Button("Check Now") { Task { await model.reload() } }.disabled(model.busy)
+        Divider()
+        Button("Setup Guide…") { showWindow(); model.openSetup() }.disabled(model.busy)
+        Button("Check for Updates") { showWindow(); Task { await updater.check() } }.disabled(updater.checking)
+        Divider()
+        Button("Quit RepoMark") { NSApp.terminate(nil) }
+    }
+}
+
+enum MenuIcon {
+    static let image: NSImage = {
+        let image = NSImage(contentsOf: Bundle.main.url(forResource: "menubar", withExtension: "svg")!)!
         image.isTemplate = true   // macOS colours it for light and dark menu bars
-        item.button?.image = image
-        item.button?.imagePosition = .imageLeading
-        item.button?.toolTip = "RepoMark"
-        item.button?.setAccessibilityLabel("RepoMark")
-
-        let menu = NSMenu()
-        menu.autoenablesItems = false
-        menu.delegate = self
-        item.menu = menu
-
-        watcher = model.objectWillChange.receive(on: RunLoop.main).sink { [weak self] _ in
-            guard let self else { return }
-            self.item.button?.title = self.model.waitingForSafari ? "\(self.model.queued.count)" : ""
-        }
-    }
-
-    func menuNeedsUpdate(_ menu: NSMenu) {
-        menu.removeAllItems()
-        func add(_ title: String, enabled: Bool = true, _ action: Selector? = nil, key: String = "") {
-            let entry = NSMenuItem(title: title, action: action, keyEquivalent: key)
-            entry.target = self
-            entry.isEnabled = enabled && action != nil
-            menu.addItem(entry)
-        }
-        add(model.needsAccess ? "Needs access to Safari's bookmarks" : model.status)
-        if model.waitingForSafari { add("\(model.queued.count) will be added when you quit Safari") }
-        menu.addItem(.separator())
-        add("Add \(model.toAdd.count) to Safari…", enabled: model.canAdd, #selector(addAll))
-        add("Check Now", enabled: !model.busy, #selector(check))
-        add("Open RepoMark", #selector(open))
-        add("Setup Guide…", enabled: !model.busy, #selector(setup))
-        if !updater.status.isEmpty { add(updater.status) }
-        add("Check for Updates", enabled: !updater.checking, #selector(update))
-        menu.addItem(.separator())
-        add("Quit RepoMark", #selector(quit), key: "q")
-    }
-
-    @objc private func addAll() { openWindow(); model.add() }
-    @objc private func check() { Task { await model.reload() } }
-    @objc private func open() { openWindow() }
-    @objc private func setup() { openWindow(); model.openSetup() }
-    @objc private func update() { openWindow(); Task { await updater.check() } }
-    @objc private func quit() { NSApp.terminate(nil) }
+        return image
+    }()
 }
